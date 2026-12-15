@@ -1,0 +1,33 @@
+name: Repository Security Scan
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    name: Static security and dependency scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Scan Git history and working tree for secrets
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/repo" zricethezav/gitleaks:v8.24.2 git --log-opts="--all" /repo
+      - name: Scan source code for security issues
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/src" semgrep/semgrep:1.99.0 semgrep scan --config p/security-audit --error /src
+      - name: Scan dependencies, secrets and configuration
+        run: docker run --rm -v "$GITHUB_WORKSPACE:/src" aquasec/trivy:0.59.1 fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --exit-code 1 /src
